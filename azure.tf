@@ -12,6 +12,9 @@ resource "random_id" "boundary_suffix" {
 # Data source for current client configuration
 data "azuread_client_config" "current" {}
 
+# Data source for current Azure client configuration
+data "azurerm_client_config" "current" {}
+
 # Azure AD Application with callback URL
 resource "azuread_application" "boundary_app" {
   display_name = "boundary-${random_id.boundary_suffix.hex}"
@@ -33,7 +36,7 @@ resource "azuread_application" "boundary_app" {
 # Service Principal for the application
 resource "azuread_service_principal" "boundary_sp" {
   client_id                    = azuread_application.boundary_app.client_id
-  app_role_assignment_required = false
+  app_role_assignment_required = false #should be set to true
   owners                       = [data.azuread_client_config.current.object_id]
 }
 
@@ -66,12 +69,17 @@ output "azure_tenant_id" {
   description = "The Azure tenant ID"
 }
 
+output "azure_subscription_id" {
+  value       = data.azurerm_client_config.current.subscription_id
+  description = "The Azure subscription ID"
+}
+
 output "issuer_url" {
   value       = "https://login.microsoftonline.com/${data.azuread_client_config.current.tenant_id}/v2.0"
   description = "The OIDC issuer URL for Azure AD"
 }
 
 output "callback_url" {
-  value       = "https://e58fe114-7624-431c-994d-b6670e90b03J.boundary.hashicorp.cloud/v1/auth-methods/oidc:authenticate:callback"
+  value       = "https://6a8ed9f8-d825-4274-a47e-afea7a6b1b0e.boundary.hashicorp.cloud/v1/auth-methods/oidc:authenticate:callback"
   description = "The callback URL configured for the application"
 }
