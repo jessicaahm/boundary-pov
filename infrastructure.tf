@@ -25,8 +25,6 @@ resource "azurerm_public_ip" "my_boundary_public_ip" {
   allocation_method   = "Static"
   sku                 = "Standard"
   zones               = ["1"] # Optional: specify availability zone)
-
-
 }
 
 # Create Network Security Group and rule
@@ -74,6 +72,25 @@ resource "azurerm_network_interface" "target_nic" {
     environment = "my-demo-env"
   }
 }
+
+# Create a nic
+resource "azurerm_network_interface" "boundary_nic" {
+  name                = "my-bounary-linux-worker-nic"
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+
+  ip_configuration {
+    name                          = "my-bounary-linux-worker-nic-ip-config"
+    subnet_id                     = azurerm_subnet.public_subnet.id
+    private_ip_address_allocation = "Dynamic"
+    public_ip_address_id          = azurerm_public_ip.my_boundary_public_ip.id
+  }
+
+  tags = {
+    environment = "boundary-worker"
+  }
+}
+
 
 # Connect the security group to the network interface
 resource "azurerm_network_interface_security_group_association" "example" {

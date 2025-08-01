@@ -8,6 +8,7 @@ References:
     - https://developer.hashicorp.com/boundary/tutorials/identity-management/oidc-azure
     - Connect to SSH - https://developer.hashicorp.com/boundary/tutorials/get-started-community/community-get-started-connect
 - USE CASE 3 [OIDC-IDP-GROUP]: https://developer.hashicorp.com/boundary/tutorials/identity-management/oidc-idp-groups
+- USE CASE 6 [Session Management]: https://developer.hashicorp.com/boundary/tutorials/hcp-administration/hcp-manage-sessions
 - USE CASE 8: Host Discovery (Azure): 
     - https://developer.hashicorp.com/boundary/docs/concepts/host-discovery/azure
     - Troubleshoot - https://developer.hashicorp.com/boundary/tutorials/host-management/azure-host-catalogs
@@ -18,7 +19,7 @@ References:
 - HCPB-003 Authorization via Managed Group defined in Microsoft Entra ID - Done (Need to test)
 - HCPB-004 Secure network access with multi-hop sessions
 - HCPB-005 MSSQL database access2 with dynamic credentials from Vault
-- HCPB-006 Session Management
+- HCPB-006 Session Management - Done
 - HCPB-007 SSH session recording stored with playback
 - HCPB-008 Automated discovery of target hosts and services - Done
 - HCPB-009 User activities recorded in audit logs
@@ -276,10 +277,10 @@ boundary authenticate oidc -auth-method-id $OIDC_AUTH_METHOD_ID
 ```sh {"terminalRows":"18"}
 # Get Scope ID
 export SCOPE_ID=$(terraform output -raw scope-id)
-echo "Connecting to Boundary target in scope: $scope_id"
+echo "Connecting to Boundary target in scope: $SCOPE_ID"
 # Get Target ID
-export TARGET_ID=$(boundary targets list -scope-id $scope_id -recursive -format json | jq -r '.items[].id')
-echo "Connecting to Boundary target: $target_id"
+export TARGET_ID=$(boundary targets list -scope-id $SCOPE_ID -recursive -format json | jq -r '.items[].id')
+echo "Connecting to Boundary target: $TARGET_ID"
 
 ```
 
@@ -298,4 +299,27 @@ boundary authenticate password -auth-method-id $AUTH_METHOD_ID -login-name $BOUN
 # Connect to Boundary target with password authentication (with local password)
 boundary connect ssh -target-id $TARGET_ID boundary connect ssh -- -l ubuntu -i boundary_vm_key
 
+```
+
+### HCPB-006 Session Management
+
+```sh
+# List Project ID
+export PROJECT_ID=$(boundary scopes list -scope-id $SCOPE_ID -format json | jq -r '.items[] | select(.type == "project") | .id')
+echo "Project ID: $PROJECT_ID"
+```
+
+```sh
+boundary sessions list -scope-id=$PROJECT_ID
+```
+
+```sh
+# Run the following command if there are no sessions created
+# Connect to Boundary target with password authentication (with local password)
+boundary connect ssh -target-id $TARGET_ID boundary connect ssh -- -l ubuntu -i boundary_vm_key
+```
+
+```sh
+# List sessions again, now you should see the session created
+boundary sessions list -scope-id=$PROJECT_ID
 ```
