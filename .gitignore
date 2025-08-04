@@ -55,3 +55,7 @@ boundary_token
 
 # Azure CLI
 .azure/
+
+# Add private key name
+boundary_vm_key
+.gitignore

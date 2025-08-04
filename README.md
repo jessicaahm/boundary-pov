@@ -1,22 +1,32 @@
 # Boundary POV with Terraform
 
 References:
+
+
 - Pre-requisite (Set up infra)
-    - [Azure Compute] https://learn.microsoft.com/en-us/azure/virtual-machines/linux/quick-create-terraform?tabs=azure-cli
-- USE CASE 1 [Self-Managed Workers - HCP]: https://developer.hashicorp.com/boundary/tutorials/hcp-administration/hcp-manage-workers
-- USE CASE 2 [INTGERATE WITH AZURE ENTRA_ID]: 
-    - https://developer.hashicorp.com/boundary/tutorials/identity-management/oidc-azure
-    - Connect to SSH - https://developer.hashicorp.com/boundary/tutorials/get-started-community/community-get-started-connect
+   - [Azure Compute] https://learn.microsoft.com/en-us/azure/virtual-machines/linux/quick-create-terraform?tabs=azure-cli
+
+- USE CASE 1 [Self-Managed Workers - HCP]: 
+   - https://developer.hashicorp.com/boundary/tutorials/hcp-administration/hcp-manage-workers
+   - Worker Types - https://developer.hashicorp.com/hcp/docs/boundary/self-managed-workers
+- USE CASE 2 [INTGERATE WITH AZURE ENTRA_ID]:
+   - https://developer.hashicorp.com/boundary/tutorials/identity-management/oidc-azure
+   - Connect to SSH - https://developer.hashicorp.com/boundary/tutorials/get-started-community/community-get-started-connect
+
 - USE CASE 3 [OIDC-IDP-GROUP]: https://developer.hashicorp.com/boundary/tutorials/identity-management/oidc-idp-groups
 - USE CASE 6 [Session Management]: https://developer.hashicorp.com/boundary/tutorials/hcp-administration/hcp-manage-sessions
-- USE CASE 8: Host Discovery (Azure): 
-    - https://developer.hashicorp.com/boundary/docs/concepts/host-discovery/azure
-    - Troubleshoot - https://developer.hashicorp.com/boundary/tutorials/host-management/azure-host-catalogs
+- USE CASE 8: Host Discovery (Azure):
+   - https://developer.hashicorp.com/boundary/docs/concepts/host-discovery/azure
+   - Troubleshoot - https://developer.hashicorp.com/boundary/tutorials/host-management/azure-host-catalogs
+- General:
+   - Boundary Reference Architecture: https://github.com/hashicorp/boundary-reference-architecture
+   - Credential Injection vs Brokering: https://developer.hashicorp.com/boundary/docs/concepts/credential-management
 
 **Test cases**:
-- HCPB-001 Deploy HCP Boundary Cluster with self-managed workers
+
+- HCPB-001 Deploy HCP Boundary Cluster with self-managed workers - Done
 - HCPB-002 OIDC Authentication with Microsoft Entra ID - Done
-- HCPB-003 Authorization via Managed Group defined in Microsoft Entra ID - Done (Need to test)
+- HCPB-003 Authorization via Managed Group defined in Microsoft Entra ID - Done *Limitation in Doormat to test multiple groups/roles
 - HCPB-004 Secure network access with multi-hop sessions
 - HCPB-005 MSSQL database access2 with dynamic credentials from Vault
 - HCPB-006 Session Management - Done
@@ -30,7 +40,7 @@ References:
 ### Pre-requisite setup
 
 ```sh
-Load all .env variables to global environment
+#Load all .env variables to global environment
 load_env() {
     [ -f .env ] && set -a && source .env && set +a || echo "Error: .env file not found!"
 }
@@ -105,7 +115,75 @@ az vm list-skus --location westus2 --size Standard_D --all --output table
 ### HCPB-001 Deploy HCP Boundary Cluster with self-managed workers
 
 ```sh
+# Connect to the boundary worker node
+ssh -i boundary_vm_key ubuntu@$(terraform output -raw worker_public_ip)
+```
 
+```sh
+terraform output -raw worker_public_ip
+```
+
+```sh
+BOUNDARY_ADDR = $(terraform output -raw boundary_addr)
+echo "HCP Boundary Address: $BOUNDARY_ADDR"
+
+# Copy and paste this into your ingress worker VM
+cat > worker.hcl << EOF 
+disable_mlock = true
+
+hcp_boundary_cluster_id = "$(sed -e 's/https:\/\///' -e 's/\.boundary\.hashicorp\.cloud//' <<< ${BOUNDARY_ADDR})"
+
+listener "tcp" {
+  address = "127.0.0.1:9202"
+  purpose = "proxy"
+}
+
+worker {
+  auth_storage_path = "/home/ubuntu/boundary/worker1"
+  tags {
+    type = ["worker1", "upstream"]
+  }
+}
+EOF
+```
+
+```sh
+# Start the Boundary worker
+boundary server -config="/home/ubuntu/boundary/worker.hcl"
+
+# Scroll up and look for sample output like this:
+# ==> Boundary server configuration:
+
+#                                Cgo: disabled
+#                         Listener 1: tcp (addr: "127.0.0.1:9202", max_request_duration: "1m30s", purpose: "proxy")
+#                          Log Level: info
+#                              Mlock: supported: true, enabled: false
+#                            Version: Boundary v0.19.3+ent
+#                        Version Sha: 9d1757fb5c3eeb8449da324aa62a2dfa158a82ed
+#         Worker Auth Current Key Id: ipad-header-staple-angler-occultist-proved-agile-underling
+#   Worker Auth Registration Request: GzusqckarbczHoLGQ4UA25uSR9GhUS1qBTVWSEz8jJB3mtPQpaMfTvPm6JzfvLzETjcZJgtNPakq4tAFhiMbGrWrMJe9aPRLHhUtGgp4W94BHTAwYPunzzBx3U1LveUzxKFNJGqBTwYwRip5VKtJoaxDu769bo7MdLbZm9A5wKVW9MxfoTh8KvUZ4krgyBT9tUFRd63NmUb9FstpFMAynZ6BziVvTt1VTe4iPGm3o4aKpXpRpcS8pPExFoBqdhNGMPTNWqodNr6Qk6FFVRmnup5TFuzPz8e6r7vXfTenoY
+#           Worker Auth Storage Path: /home/ubuntu/boundary/worker1
+#           Worker Public Proxy Addr: 127.0.0.1:9202
+
+# ==> Boundary server started! Log data will stream in below:
+```
+
+> Note: You may see this error. Go ahead and ignore it.
+> `{"id":"nUjUMJZuY7","source":"https://hashicorp.com/boundary/hostname/worker","specversion":"1.0","type":"error","data":{"error":"worker.(Worker).upstreamDialerFunc: unknown, unknown: error #0: node is not yet authorized","error_fields":{"Code":0,"Msg":"","Op":"worker.(Worker).upstreamDialerFunc","Wrapped":{}},"id":"e_TKvZj8UaLV","version":"v0.1","op":"worker.(Worker).upstreamDialerFunc"},"datacontentype":"application/cloudevents","time":"2025-08-04T12:13:03.921402297Z"}`
+
+```sh
+# Register the worker with Boundary
+# Login to Boundary with an admin user
+boundary authenticate password -auth-method-id $AUTH_METHOD_ID -login-name $BOUNDARY_USER 
+```
+
+```sh
+WORKER_TOKEN="GzusqckarbczHoLGQ4UA25uSR9GhUS1qBTVWSEz8jJB3mtPQpaMfTvPm6JzfvLzETjcZJgtNPakq4tAFhiMbGrWrMJe9aPRLHhUtGgp4W94BHTAwYPunzzBx3U1LveUzxKFNJGqBTwYwRip5VKtJoaxDu769bo7MdLbZm9A5wKVW9MxfoTh8KvUZ4krgyBT9tUFRd63NmUb9FstpFMAynZ6BziVvTt1VTe4iPGm3o4aKpXpRpcS8pPExFoBqdhNGMPTNWqodNr6Qk6FFVRmnup5TFuzPz8e6r7vXfTenoY"
+boundary workers create worker-led -worker-generated-auth-token=$WORKER_TOKEN
+```
+
+```sh
+boundary workers list
 ```
 
 ### HCPB-002 OIDC Authentication with Microsoft Entra ID
