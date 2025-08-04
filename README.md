@@ -1,4 +1,4 @@
-# Boundary POV with Terraform
+# HCP Boundary POV with Terraform
 
 References:
 
@@ -14,6 +14,7 @@ References:
    - Connect to SSH - https://developer.hashicorp.com/boundary/tutorials/get-started-community/community-get-started-connect
 
 - USE CASE 3 [OIDC-IDP-GROUP]: https://developer.hashicorp.com/boundary/tutorials/identity-management/oidc-idp-groups
+- USE CASE 5 [Integration with Vault]: https://developer.hashicorp.com/boundary/tutorials/credential-management/hcp-vault-cred-brokering-quickstart#credential-stores
 - USE CASE 6 [Session Management]: https://developer.hashicorp.com/boundary/tutorials/hcp-administration/hcp-manage-sessions
 - USE CASE 8: Host Discovery (Azure):
    - https://developer.hashicorp.com/boundary/docs/concepts/host-discovery/azure
@@ -28,7 +29,7 @@ References:
 - HCPB-002 OIDC Authentication with Microsoft Entra ID - Done
 - HCPB-003 Authorization via Managed Group defined in Microsoft Entra ID - Done *Limitation in Doormat to test multiple groups/roles
 - HCPB-004 Secure network access with multi-hop sessions
-- HCPB-005 MSSQL database access2 with dynamic credentials from Vault
+- HCPB-005 MSSQL database access2 with dynamic credentials from Vault - done
 - HCPB-006 Session Management - Done
 - HCPB-007 SSH session recording stored with playback
 - HCPB-008 Automated discovery of target hosts and services - Done
@@ -377,6 +378,15 @@ boundary authenticate password -auth-method-id $AUTH_METHOD_ID -login-name $BOUN
 # Connect to Boundary target with password authentication (with local password)
 boundary connect ssh -target-id $TARGET_ID boundary connect ssh -- -l ubuntu -i boundary_vm_key
 
+```
+
+### HCPB-005 MSSQL database access with dynamic credentials from Vault
+
+```sh
+# Integrate with Vault
+VAULT_ADDR= "https://vault-cluster-public-vault-a71d51f3.a6c54b84.z1.hashicorp.cloud:8200" # Update Vault address here
+VAULT_TOKEN=
+VAULT_NAMESPACE=
 ```
 
 ### HCPB-006 Session Management
