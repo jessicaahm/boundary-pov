@@ -146,6 +146,19 @@ resource "boundary_host_catalog_plugin" "azure_host_catalog" {
     "filter" = "tagName eq 'service-type' and tagValue eq 'database'" })
 }
 
+# Create target using dynamic host set
+resource "boundary_target" "azure_database_target" {
+  type                     = "tcp"
+  name                     = "Azure Database Target"
+  description              = "Target for dynamically discovered Azure database VMs"
+  scope_id                 = boundary_scope.project.id
+  session_connection_limit = -1
+  default_port             = 22
+  host_source_ids = [
+    boundary_host_set_plugin.azure_host_set.id
+  ]
+}
+
 # Create static host catalog
 resource "boundary_host_catalog_static" "devops" {
   name        = "Static Host Catalog"
@@ -203,4 +216,9 @@ output "managed-group-id" {
 output "scope-id" {
   value = boundary_scope.org.id
   description = "The ID of the Boundary scope created"
+}
+
+output "azure_database_target_id" {
+  value = boundary_target.azure_database_target.id
+  description = "The ID of the Azure database target using dynamic host discovery"
 }

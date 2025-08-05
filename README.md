@@ -9,11 +9,13 @@ References:
 - USE CASE 1 [Self-Managed Workers - HCP]: 
    - https://developer.hashicorp.com/boundary/tutorials/hcp-administration/hcp-manage-workers
    - Worker Types - https://developer.hashicorp.com/hcp/docs/boundary/self-managed-workers
+   - Self-Managed Workers Operations: https://developer.hashicorp.com/hcp/docs/boundary/self-managed-workers
 - USE CASE 2 [INTGERATE WITH AZURE ENTRA_ID]:
    - https://developer.hashicorp.com/boundary/tutorials/identity-management/oidc-azure
    - Connect to SSH - https://developer.hashicorp.com/boundary/tutorials/get-started-community/community-get-started-connect
 
 - USE CASE 3 [OIDC-IDP-GROUP]: https://developer.hashicorp.com/boundary/tutorials/identity-management/oidc-idp-groups
+- USE CASE 4 [Multi-Hop]: https://developer.hashicorp.com/boundary/tutorials/hcp-administration/hcp-manage-multi-hop - done
 - USE CASE 5 [Integration with Vault]: https://developer.hashicorp.com/boundary/tutorials/credential-management/hcp-vault-cred-brokering-quickstart#credential-stores
 - USE CASE 6 [Session Management]: https://developer.hashicorp.com/boundary/tutorials/hcp-administration/hcp-manage-sessions
 - USE CASE 8: Host Discovery (Azure):
@@ -22,6 +24,10 @@ References:
 - General:
    - Boundary Reference Architecture: https://github.com/hashicorp/boundary-reference-architecture
    - Credential Injection vs Brokering: https://developer.hashicorp.com/boundary/docs/concepts/credential-management
+   - Credential Brokering to MSSQL in Azure using SSMS: https://support.hashicorp.com/hc/en-us/articles/24225481094931-HCP-Boundary-Vault-Credential-Brokering-for-MSSQL-Server-Connection-in-Azure-via-SSMS-Azure-Data-Studio
+   - Setup MSSQL Server (On-Prem): https://hub.docker.com/r/microsoft/mssql-server
+   - Install Docker Desktop: https://hub.docker.com/r/microsoft/mssql-server
+   - NSG and how it work: https://learn.microsoft.com/en-us/azure/virtual-network/network-security-group-how-it-works
 
 **Test cases**:
 
@@ -121,12 +127,9 @@ ssh -i boundary_vm_key ubuntu@$(terraform output -raw worker_public_ip)
 ```
 
 ```sh
-terraform output -raw worker_public_ip
-```
-
-```sh
-BOUNDARY_ADDR = $(terraform output -raw boundary_addr)
 echo "HCP Boundary Address: $BOUNDARY_ADDR"
+PUB_IP=$(terraform output -raw worker_public_ip)
+echo "Worker Public IP: $PUB_IP"
 
 # Copy and paste this into your ingress worker VM
 cat > worker.hcl << EOF 
@@ -135,11 +138,12 @@ disable_mlock = true
 hcp_boundary_cluster_id = "$(sed -e 's/https:\/\///' -e 's/\.boundary\.hashicorp\.cloud//' <<< ${BOUNDARY_ADDR})"
 
 listener "tcp" {
-  address = "127.0.0.1:9202"
+  address = "0.0.0.0:9202"
   purpose = "proxy"
 }
 
 worker {
+  public_addr = "${PUB_IP}"
   auth_storage_path = "/home/ubuntu/boundary/worker1"
   tags {
     type = ["worker1", "upstream"]
@@ -185,6 +189,76 @@ boundary workers create worker-led -worker-generated-auth-token=$WORKER_TOKEN
 
 ```sh
 boundary workers list
+```
+
+Multi-Hop
+
+```sh
+ssh -i boundary_vm_key ubuntu@$(terraform output -raw egress_worker_public_ip)
+
+```
+
+```sh
+INGRESS_PRIVATE_IP=$(terraform output -raw worker_private_ip)
+echo "Egress Worker Private IP: $EGRESS_PRIVATE_IP"
+INGRESS_PUBLIC_IP=$(terraform output -raw worker_public_ip)
+echo "Worker Public IP: $INGRESS_PUBLIC_IP"
+
+# Copy and paste this into your egress worker VM
+cat > worker_egress.hcl << EOF 
+disable_mlock = true
+
+listener "tcp" {
+  address = "0.0.0.0:9202"
+  purpose = "proxy"
+}
+
+worker {
+  initial_upstreams = ["$INGRESS_PUBLIC_IP:9202"] 
+  auth_storage_path = "/home/ubuntu/boundary/worker2"
+  tags {
+    type = ["worker2", "downstream"]
+  }
+}
+EOF
+```
+
+```sh
+# Start the downstream Boundary worker
+# Start the Boundary worker
+boundary server -config="/home/ubuntu/boundary/worker.hcl"
+
+==> Boundary server configuration:
+
+                               Cgo: disabled
+                        Listener 1: tcp (addr: "0.0.0.0:9202", max_request_duration: "1m30s", purpose: "proxy")
+                         Log Level: info
+                             Mlock: supported: true, enabled: false
+                           Version: Boundary v0.19.3+ent
+                       Version Sha: 9d1757fb5c3eeb8449da324aa62a2dfa158a82ed
+        Worker Auth Current Key Id: ivory-preformed-tightrope-routine-omega-bats-preppy-congrats
+  Worker Auth Registration Request: GzusqckarbczHoLGQ4UA25uSQjnWZxHf4GQqcze38DjWkXsHNFMgmPa2DYMcbbzXxeJU63veaposcVQ8hmZMeEz5ND4mf3G9U5dFr2ChGsXDtqQdJkwMe35mfC8X1Jsye8sdvYZftH4KQmJVw7rn8WKX9M9gsTwhUYxDgbVFcGeNsv6KUqxAVd1vA6XVmC7TaUdxKrobvppP6tYMKzzAg3WTnpSu1cZ3Yy2Mee88M3gh3hBxECCJ7EpeNDhYFPqZcTxz9C4GtM7JfggMdteBGX7M2rhEbQWDGj45LHpcQk
+          Worker Auth Storage Path: /home/ubuntu/boundary/worker2
+          Worker Public Proxy Addr: 0.0.0.0:9202
+```
+
+```sh
+echo "HCP Boundary Address: $BOUNDARY_ADDR"
+WORKER_TOKEN="GzusqckarbczHoLGQ4UA25uSQjnWZxHf4GQqcze38DjWkXsHNFMgmPa2DYMcbbzXxeJU63veaposcVQ8hmZMeEz5ND4mf3G9U5dFr2ChGsXDtqQdJkwMe35mfC8X1Jsye8sdvYZftH4KQmJVw7rn8WKX9M9gsTwhUYxDgbVFcGeNsv6KUqxAVd1vA6XVmC7TaUdxKrobvppP6tYMKzzAg3WTnpSu1cZ3Yy2Mee88M3gh3hBxECCJ7EpeNDhYFPqZcTxz9C4GtM7JfggMdteBGX7M2rhEbQWDGj45LHpcQk"
+boundary workers create worker-led -worker-generated-auth-token=$WORKER_TOKEN # Make sure you are authenticated
+```
+
+```sh
+# Update target to add an egress worker filter that searches for workers that have the tag "downstream"
+boundary targets update tcp -id $(terraform output -raw azure_database_target_id) -egress-worker-filter='"downstream" in "/tags/type"'
+```
+
+```sh
+boundary targets update tcp -id $(terraform output -raw azure_database_target_id) -ingress-worker-filter='"upstream" in "/tags/type"'
+```
+
+```sh
+boundary connect ssh -target-id $(terraform output -raw azure_database_target_id) -- -l ubuntu -i booundary_vm_key
 ```
 
 ### HCPB-002 OIDC Authentication with Microsoft Entra ID
