@@ -59,3 +59,4 @@ boundary_token
 # Add private key name
 boundary_vm_key
 .gitignore
+*.hcl
