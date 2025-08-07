@@ -8,6 +8,16 @@ resource "azurerm_public_ip" "worker_public_ip" {
   zones               = ["1"] # Optional: specify availability zone)
 }
 
+resource "azurerm_public_ip" "my_boundary_public_ip_2" {
+  name                = "BoundaryTargetIP2"
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+  allocation_method   = "Static"
+  sku                 = "Standard"
+  zones               = ["1"] # Optional: specify availability zone)
+}
+
+
 # Create a nic
 resource "azurerm_network_interface" "worker_nic" {
   name                = "my-bounary-linux-worker-nic"
@@ -23,6 +33,26 @@ resource "azurerm_network_interface" "worker_nic" {
 
   tags = {
     environment = "boundary-worker"
+  }
+}
+
+# Create network interface for egress worker in private subnet
+resource "azurerm_network_interface" "egress_worker_nic" {
+  name                = "boundary-egress-worker-nic"
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+
+  ip_configuration {
+    name                          = "egress-worker-nic-config"
+    subnet_id                     = azurerm_subnet.private_subnet.id
+    private_ip_address_allocation = "Dynamic"
+    
+    public_ip_address_id          = azurerm_public_ip.my_boundary_public_ip_2.id # No public IP for egress worker (private subnet). To be remove. This is just for agent configuration
+  }
+
+  tags = {
+    environment = "egress-worker"
+    worker-type = "egress"
   }
 }
 
@@ -169,4 +199,14 @@ output "worker_public_ip" {
 output "worker_private_ip" {
   value       = azurerm_network_interface.worker_nic.private_ip_address
   description = "Private IP address of the ingress worker VM"
+}
+
+output "egress_worker_private_ip" {
+  value       = azurerm_network_interface.egress_worker_nic.private_ip_address
+  description = "Private IP address of the ingress worker VM"
+}
+
+output "egress_worker_public_ip" {
+  value       = azurerm_public_ip.my_boundary_public_ip_2.ip_address
+  description = "Public IP address of the Boundary worker VM"
 }

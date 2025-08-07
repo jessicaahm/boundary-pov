@@ -2,7 +2,7 @@ terraform {
   required_providers {
     boundary = {
       source  = "hashicorp/boundary"
-      version = "1.0.12"
+      version = "1.3.1"
     }
     azapi = {
       source  = "azure/azapi"
@@ -25,12 +25,12 @@ terraform {
 
 variable "boundary_addr" { # update me 
   type = string
-  default = "https://6a8ed9f8-d825-4274-a47e-afea7a6b1b0e.boundary.hashicorp.cloud"
+  default = "https://9816e9a2-e85e-4049-9e81-94525d6fb861.boundary.hashicorp.cloud"
 }
 
 variable "auth_method_id" {  #update me
   type = string
-  default = "ampw_Jzaio4Q7nu"
+  default = "ampw_kZmAfMIHL5"
 }
 
 variable "password_auth_method_login_name" {  #update me
@@ -148,7 +148,7 @@ resource "boundary_host_catalog_plugin" "azure_host_catalog" {
 
 # Create target using dynamic host set
 resource "boundary_target" "azure_database_target" {
-  type                     = "tcp"
+  type                     = "ssh"
   name                     = "Azure Database Target"
   description              = "Target for dynamically discovered Azure database VMs"
   scope_id                 = boundary_scope.project.id
@@ -169,7 +169,7 @@ resource "boundary_host_catalog_static" "devops" {
 resource "boundary_host_static" "ubuntu" {
   name            = "ubuntu"
   description     = "Ubuntu host"
-  address         = "172.179.1.250"
+  address         = "10.0.2.5"
   host_catalog_id = boundary_host_catalog_static.devops.id
 }
 
@@ -184,7 +184,7 @@ resource "boundary_host_set_static" "ubuntu-machines" {
 
 # Define target
 resource "boundary_target" "ubuntu" {
-  type                     = "tcp"
+  type                     = "ssh"
   name                     = "ubuntu"
   description              = "Ubuntu target"
   scope_id                 = boundary_scope.project.id
@@ -193,6 +193,49 @@ resource "boundary_target" "ubuntu" {
   host_source_ids = [
     boundary_host_set_static.ubuntu-machines.id
   ]
+}
+
+# Create password account for the user
+resource "boundary_account_password" "boundary_user_account" {
+  name           = "boundary-user-account"
+  description    = "Password account for boundary user"
+  login_name     = "boundary-user"
+  password       = var.password_auth_method_password
+  auth_method_id = var.auth_method_id
+}
+
+# Create a user for password auth method
+resource "boundary_user" "boundary_user" {
+  name        = "boundary-user"
+  description = "Boundary user for demonstration"
+  scope_id    = "global"
+  account_ids = [
+        boundary_account_password.boundary_user_account.id
+      ]
+}
+
+# Create a role for the user with appropriate permissions
+resource "boundary_role" "user_role" {
+  name         = "User Role"
+  description  = "Role for regular boundary users"
+  principal_ids = [boundary_user.boundary_user.id]
+  grant_strings = [
+    "ids=*;type=target;actions=authorize-session",
+    "ids=*;type=role;actions=list,read"
+  ]
+  scope_id = "global"
+
+  grant_scope_ids = [ "descendants" ]
+}
+
+output "boundary_user_id" {
+  value = boundary_user.boundary_user.id
+  description = "The ID of the Boundary user created"
+}
+
+output "boundary_user_account_id" {
+  value = boundary_account_password.boundary_user_account.id
+  description = "The ID of the password account for the boundary user"
 }
 
 output "role-id" {
@@ -221,4 +264,9 @@ output "scope-id" {
 output "azure_database_target_id" {
   value = boundary_target.azure_database_target.id
   description = "The ID of the Azure database target using dynamic host discovery"
+}
+
+output "project_scope_id" {
+  value = boundary_scope.project.id
+  description = "The ID of the Boundary project scope created"
 }

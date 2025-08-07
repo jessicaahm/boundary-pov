@@ -27,15 +27,6 @@ resource "azurerm_public_ip" "my_boundary_public_ip" {
   zones               = ["1"] # Optional: specify availability zone)
 }
 
-resource "azurerm_public_ip" "my_boundary_public_ip_2" {
-  name                = "BoundaryTargetIP2"
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
-  allocation_method   = "Static"
-  sku                 = "Standard"
-  zones               = ["1"] # Optional: specify availability zone)
-}
-
 # Create public subnets
 resource "azurerm_subnet" "public_subnet" {
   name                = "boundary-subnet"
@@ -59,16 +50,28 @@ resource "azurerm_network_security_group" "egress_worker_nsg" {
   resource_group_name = azurerm_resource_group.rg.name
 
     security_rule {
-    name                       = "HCP_Boundary_9202"
+    name                       = "HCP_Boundary_All"
     priority                   = 1003
     direction                  = "Outbound"
     access                     = "Allow"
     protocol                   = "Tcp"
     source_port_range          = "*"
+    destination_port_range     = "*"
+    source_address_prefix      = "*"
+    destination_address_prefix = "*"
+    description                = "Allow all"
+   }
+
+    security_rule {
+    name                       = "InboundWorker9202"
+    priority                   = 1001
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
     destination_port_range     = "9202"
     source_address_prefix      = "*"
-    destination_address_prefix = "10.0.1.0/24"
-    description                = "Allow worker ingress to public subnet only"
+    destination_address_prefix = "*"
   }
 
    security_rule {
@@ -98,6 +101,18 @@ resource "azurerm_network_security_group" "worker_nsg" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "9202"
+    source_address_prefix      = "*"
+    destination_address_prefix = "*"
+  }
+
+  security_rule {
+    name                       = "Worker9201"
+    priority                   = 1004
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "9201"
     source_address_prefix      = "*"
     destination_address_prefix = "*"
   }
@@ -137,44 +152,6 @@ resource "azurerm_subnet_network_security_group_association" "worker_subnet_nsg"
 resource "azurerm_subnet_network_security_group_association" "egress_worker_subnet_nsg" {
   subnet_id                 = azurerm_subnet.private_subnet.id
   network_security_group_id = azurerm_network_security_group.egress_worker_nsg.id
-}
-
-# Create network interface for egress worker in private subnet
-resource "azurerm_network_interface" "egress_worker_nic" {
-  name                = "boundary-egress-worker-nic"
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
-
-  ip_configuration {
-    name                          = "egress-worker-nic-config"
-    subnet_id                     = azurerm_subnet.private_subnet.id
-    private_ip_address_allocation = "Dynamic"
-    
-    public_ip_address_id          = azurerm_public_ip.my_boundary_public_ip_2.id # No public IP for egress worker (private subnet). To be remove. This is just for agent configuration
-  }
-
-  tags = {
-    environment = "egress-worker"
-    worker-type = "egress"
-  }
-}
-
-# Create network interface for target in private subnet
-resource "azurerm_network_interface" "target_nic" {
-  name                = "target-nic"
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
-
-  ip_configuration {
-    name                          = "target-nic-config"
-    subnet_id                     = azurerm_subnet.private_subnet.id
-    private_ip_address_allocation = "Dynamic"    
-  }
-
-  tags = {
-    environment = "target"
-    worker-type = "egress"
-  }
 }
 
 ###DELETED
@@ -313,10 +290,3 @@ resource "azurerm_network_interface" "target_nic" {
 #     destination_address_prefix = "*"
 #   }
 # }
-
-# Output the egress worker public IP address (temporary for configuration)
-output "egress_worker_public_ip" {
-  value       = azurerm_public_ip.my_boundary_public_ip_2.ip_address
-  description = "Public IP address of the egress worker (temporary for agent configuration)"
-}
-

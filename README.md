@@ -94,8 +94,8 @@ az vm list-skus --location westus2 --size Standard_D --all --output table
 
 ### HCPB-001 Deploy HCP Boundary Cluster with self-managed workers
 
-```sh
-# Connect to the boundary worker node
+```sh {"terminalRows":"30"}
+# Connect to the boundary worker node in ingress vm
 ssh -i boundary_vm_key ubuntu@$(terraform output -raw worker_public_ip)
 ```
 
@@ -133,15 +133,15 @@ boundary server -config="/home/ubuntu/boundary/worker.hcl"
 # ==> Boundary server configuration:
 
 #                                Cgo: disabled
-#                         Listener 1: tcp (addr: "127.0.0.1:9202", max_request_duration: "1m30s", purpose: "proxy")
+#                         Listener 1: tcp (addr: "0.0.0.0:9202", max_request_duration: "1m30s", purpose: "proxy")
 #                          Log Level: info
 #                              Mlock: supported: true, enabled: false
 #                            Version: Boundary v0.19.3+ent
 #                        Version Sha: 9d1757fb5c3eeb8449da324aa62a2dfa158a82ed
-#         Worker Auth Current Key Id: ipad-header-staple-angler-occultist-proved-agile-underling
-#   Worker Auth Registration Request: GzusqckarbczHoLGQ4UA25uSR9GhUS1qBTVWSEz8jJB3mtPQpaMfTvPm6JzfvLzETjcZJgtNPakq4tAFhiMbGrWrMJe9aPRLHhUtGgp4W94BHTAwYPunzzBx3U1LveUzxKFNJGqBTwYwRip5VKtJoaxDu769bo7MdLbZm9A5wKVW9MxfoTh8KvUZ4krgyBT9tUFRd63NmUb9FstpFMAynZ6BziVvTt1VTe4iPGm3o4aKpXpRpcS8pPExFoBqdhNGMPTNWqodNr6Qk6FFVRmnup5TFuzPz8e6r7vXfTenoY
+#         Worker Auth Current Key Id: skedaddle-pout-gizmo-rants-oblong-unreeling-convene-papyrus
+#   Worker Auth Registration Request: GzusqckarbczHoLGQ4UA25uSQxuCgWCGVWZUbc8FS5tdBo38n8fYzzanE8jtTZdBYdPChGrXV9NvwPkDC94YmCGCfMgV1DKzxspk5wXjjNz7ppAphVBhmauqgjFbd8BP1tU5qD9pTpWTCYpxrFLM68wkSHLKoJFKnVpLF8V7JJM1AkxvPW5QDy5FHfH933bKEM3dkP9ZSEy2GwbtXfDQnn26z91ah22Z59yKzmnBFCtDpWQ9KKDQ8VwKTkUJDdo5i7ScWBdRkEMYpNHDxUqcT6L6XJrfBTHzLSQKddzz2Y
 #           Worker Auth Storage Path: /home/ubuntu/boundary/worker1
-#           Worker Public Proxy Addr: 127.0.0.1:9202
+#           Worker Public Proxy Addr: 20.115.208.0:9202
 
 # ==> Boundary server started! Log data will stream in below:
 ```
@@ -156,7 +156,7 @@ boundary authenticate password -auth-method-id $AUTH_METHOD_ID -login-name $BOUN
 ```
 
 ```sh
-WORKER_TOKEN="GzusqckarbczHoLGQ4UA25uSR9GhUS1qBTVWSEz8jJB3mtPQpaMfTvPm6JzfvLzETjcZJgtNPakq4tAFhiMbGrWrMJe9aPRLHhUtGgp4W94BHTAwYPunzzBx3U1LveUzxKFNJGqBTwYwRip5VKtJoaxDu769bo7MdLbZm9A5wKVW9MxfoTh8KvUZ4krgyBT9tUFRd63NmUb9FstpFMAynZ6BziVvTt1VTe4iPGm3o4aKpXpRpcS8pPExFoBqdhNGMPTNWqodNr6Qk6FFVRmnup5TFuzPz8e6r7vXfTenoY"
+WORKER_TOKEN="GzusqckarbczHoLGQ4UA25uSQxuCgWCGVWZUbc8FS5tdBo38n8fYzzanE8jtTZdBYdPChGrXV9NvwPkDC94YmCGCfMgV1DKzxspk5wXjjNz7ppAphVBhmauqgjFbd8BP1tU5qD9pTpWTCYpxrFLM68wkSHLKoJFKnVpLF8V7JJM1AkxvPW5QDy5FHfH933bKEM3dkP9ZSEy2GwbtXfDQnn26z91ah22Z59yKzmnBFCtDpWQ9KKDQ8VwKTkUJDdo5i7ScWBdRkEMYpNHDxUqcT6L6XJrfBTHzLSQKddzz2Y"
 boundary workers create worker-led -worker-generated-auth-token=$WORKER_TOKEN
 ```
 
@@ -166,16 +166,20 @@ boundary workers list
 
 Multi-Hop
 
-```sh
+```sh {"terminalRows":"51"}
 ssh -i boundary_vm_key ubuntu@$(terraform output -raw egress_worker_public_ip)
 
 ```
 
 ```sh
-INGRESS_PRIVATE_IP=$(terraform output -raw worker_private_ip)
+EGRESS_PRIVATE_IP=$(terraform output -raw egress_worker_private_ip)
 echo "Egress Worker Private IP: $EGRESS_PRIVATE_IP"
+EGRESS_PUBLIC_IP=$(terraform output -raw egress_worker_public_ip)
+echo "Egress Worker Public IP: $EGRESS_PUBLIC_IP"
+INGRESS_PRIVATE_IP=$(terraform output -raw worker_private_ip)
+echo "Ingress Worker Private IP: $INGRESS_PRIVATE_IP"
 INGRESS_PUBLIC_IP=$(terraform output -raw worker_public_ip)
-echo "Worker Public IP: $INGRESS_PUBLIC_IP"
+echo "Ingress Worker Public IP: $INGRESS_PUBLIC_IP"
 
 # Copy and paste this into your egress worker VM
 cat > worker_egress.hcl << EOF 
@@ -187,7 +191,7 @@ listener "tcp" {
 }
 
 worker {
-  initial_upstreams = ["$INGRESS_PUBLIC_IP:9202"] 
+  initial_upstreams = ["$INGRESS_PRIVATE_IP:9202"] 
   auth_storage_path = "/home/ubuntu/boundary/worker2"
   tags {
     type = ["worker2", "downstream"]
@@ -201,37 +205,57 @@ EOF
 # Start the Boundary worker
 boundary server -config="/home/ubuntu/boundary/worker.hcl"
 
-==> Boundary server configuration:
-
-                               Cgo: disabled
-                        Listener 1: tcp (addr: "0.0.0.0:9202", max_request_duration: "1m30s", purpose: "proxy")
-                         Log Level: info
-                             Mlock: supported: true, enabled: false
-                           Version: Boundary v0.19.3+ent
-                       Version Sha: 9d1757fb5c3eeb8449da324aa62a2dfa158a82ed
-        Worker Auth Current Key Id: ivory-preformed-tightrope-routine-omega-bats-preppy-congrats
-  Worker Auth Registration Request: GzusqckarbczHoLGQ4UA25uSQjnWZxHf4GQqcze38DjWkXsHNFMgmPa2DYMcbbzXxeJU63veaposcVQ8hmZMeEz5ND4mf3G9U5dFr2ChGsXDtqQdJkwMe35mfC8X1Jsye8sdvYZftH4KQmJVw7rn8WKX9M9gsTwhUYxDgbVFcGeNsv6KUqxAVd1vA6XVmC7TaUdxKrobvppP6tYMKzzAg3WTnpSu1cZ3Yy2Mee88M3gh3hBxECCJ7EpeNDhYFPqZcTxz9C4GtM7JfggMdteBGX7M2rhEbQWDGj45LHpcQk
-          Worker Auth Storage Path: /home/ubuntu/boundary/worker2
-          Worker Public Proxy Addr: 0.0.0.0:9202
 ```
 
 ```sh
 echo "HCP Boundary Address: $BOUNDARY_ADDR"
-WORKER_TOKEN="GzusqckarbczHoLGQ4UA25uSQjnWZxHf4GQqcze38DjWkXsHNFMgmPa2DYMcbbzXxeJU63veaposcVQ8hmZMeEz5ND4mf3G9U5dFr2ChGsXDtqQdJkwMe35mfC8X1Jsye8sdvYZftH4KQmJVw7rn8WKX9M9gsTwhUYxDgbVFcGeNsv6KUqxAVd1vA6XVmC7TaUdxKrobvppP6tYMKzzAg3WTnpSu1cZ3Yy2Mee88M3gh3hBxECCJ7EpeNDhYFPqZcTxz9C4GtM7JfggMdteBGX7M2rhEbQWDGj45LHpcQk"
+WORKER_TOKEN="GzusqckarbczHoLGQ4UA25uSRTs6uMazDLiUcVv7BVJM8hJdqpvVrY4RGYdh9voCSLGhgi2ByDbPRYs1q3bJjKNRZRV953dKep81LSrWEBcXaek774wPYxEtn7NEXCjrTHcMaeFkxcjvnYq7LQorDfg7HbtQz7WYaVGQCAMLr7UScprxKGXgsDc2SPE9LtHwQErWsMMGLYFtLfZQmeeFXcHpdZEYoqT9KmMedJ9PbCpXgNXihWzHeTJ9zJVQaANLLGWMmTQSYMMD6Vk72NSFsSXo5T22pnhqmE19sgjfig"
 boundary workers create worker-led -worker-generated-auth-token=$WORKER_TOKEN # Make sure you are authenticated
 ```
 
 ```sh
+#TARGET_ID=$(terraform output -raw azure_database_target_id)
+TARGET_ID="tssh_8ElOE3wPCV"
 # Update target to add an egress worker filter that searches for workers that have the tag "downstream"
-boundary targets update tcp -id $(terraform output -raw azure_database_target_id) -egress-worker-filter='"downstream" in "/tags/type"'
+boundary targets update tcp -id $TARGET_ID -egress-worker-filter='"downstream" in "/tags/type"'
+# Update target to add an ingress worker filter that searches for workers that have the tag "upstream"
+boundary targets update tcp -id $TARGET_ID -ingress-worker-filter='"upstream" in "/tags/type"'
 ```
 
 ```sh
-boundary targets update tcp -id $(terraform output -raw azure_database_target_id) -ingress-worker-filter='"upstream" in "/tags/type"'
+#TARGET_ID=$(terraform output -raw azure_database_target_id)
+TARGET_ID="tssh_8ElOE3wPCV"
+boundary connect ssh -target-id $TARGET_ID -- -l ubuntu
 ```
 
 ```sh
-boundary connect ssh -target-id $(terraform output -raw azure_database_target_id) -- -l ubuntu -i booundary_vm_key
+# Connect to MSSQL Database via Boundary TCP Proxy
+
+# First, create a dedicated MSSQL target (if not already created)
+TARGET_VM_IP=$(terraform output -raw target_vm_private_ip)
+echo "Target VM Private IP: $TARGET_VM_IP"
+
+# Create MSSQL database target (run this as admin user)
+boundary authenticate password -auth-method-id $AUTH_METHOD_ID -login-name $BOUNDARY_USER
+
+# Create MSSQL target for database access on port 1433
+boundary targets create tcp \
+  -scope-id $PROJECT_ID \
+  -name "MSSQL Database" \
+  -description "Target for MSSQL database access" \
+  -default-port 1433 \
+  -address $TARGET_VM_IP
+
+# Get the MSSQL target ID (adjust the filter if needed)
+MSSQL_TARGET_ID=$(boundary targets list -scope-id $PROJECT_ID -format json | jq -r '.items[] | select(.name == "MSSQL Database") | .id')
+echo "MSSQL Target ID: $MSSQL_TARGET_ID"
+```
+
+```sh
+# Verify if MSSQL is installed
+sudo systemctl status mssql-server
+
+sqlcmd -S localhost -U SA -P 'BoundaryDemo123!'
 ```
 
 ### HCPB-002 OIDC Authentication with Microsoft Entra ID
