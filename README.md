@@ -1,7 +1,10 @@
 # Deploy Enterprise Boundary
 
-**Bootstrap**
-https://registry.terraform.io/modules/hashicorp/bootstrap-hvd/boundary/latest
+**Bootstrap - Init Boundary**
+
+Terraform - https://registry.terraform.io/modules/hashicorp/bootstrap-hvd/boundary/latest
+
+> To understand how the initialisation work, refer to [link](https://developer.hashicorp.com/boundary/docs/deploy/self-managed/initialize)
 
 **Networking**
 
@@ -9,9 +12,9 @@ Networking diagram available in [Enterprise link](https://developer.hashicorp.co
 
 |NSG|Type|Description|Flow|Source|Destination|Source Ports|Dest Ports|protocol|
 |---|----|-----------|----|------|-----------|------------|----------|--------|
-|controllerlb-nsg|Inbound|Request distribution|Client -> Controller LB|0.0.0.0/0|{boundary-lb-subnet}|443|443|tcp|
-|controller-nsg|Inbound|Boundary API|Controller LB -> Controller|{boundary-lb-subnet}|{boundary-subnet}|9200|9200|tcp
-|controller-nsg|Inbound|Healthcheck|Controller LB -> Controller|{boundary-lb-subnet}|{boundary-subnet}|9203|9203|tcp
+|controllerlb-nsg|Inbound|Request distribution|Client -> Controller LB (API)|0.0.0.0/0|{boundary-lb-subnet}|443|443|tcp|
+|controller-nsg|Inbound|Boundary API|Controller LB API -> Controller|{boundary-lb-subnet}|{boundary-subnet}|9200|9200|tcp
+|controller-nsg|Inbound|Healthcheck|Controller LB API -> Controller|{boundary-lb-subnet}|{boundary-subnet}|9203|9203|tcp
 |controllerlb2-nsg|Inbound|Session authorization, credentials, etc|Ingress Worker -> Controller / controllerlb (internal)|{public-subnet}|{boundary-subnet}|9201|9201|tcp
 |database-nsg|Inbound|Storing System state|Controller -> PostgreSQL|{boundary-subnet}|{db-subnet}|5432|5432|tcp
 |ingress-nsg|Inbound|Session proxying|Client -> Ingress Worker|0.0.0.0/0|{public-subnet}|9202|9202|tcp
@@ -55,36 +58,4 @@ az network bastion ssh \
   --auth-type "ssh-key" \
   --username "boundaryadmin" \
   --ssh-key "./ssh/boundary_key"
-```
-
-```sh
-az network lb probe list --lb-name "pov-boundary-api-lb" --resource-group "boundary-pov"
-az network lb probe show --name "boundary-api-controller-lb-probe" --lb-name "pov-boundary-api-lb" --resource-group "boundary-pov"
-# Check if backend instances are healthy
-az network lb address-pool show \
-  --resource-group "boundary-pov" \
-  --lb-name "pov-boundary-api-lb" \
-  --name "pov-boundary-api-lb-backend"
-
-openssl verify -CApath boundary.d/tls/bundle.pem boundary.d/tls/
-sudo cp boundary.d/tls/bundle.pem /usr/local/share/ca-certificates/
-
-boundary scopes create -name 'org' -scope-id 'global' \
-  -recovery-config ./recover.hcl \
-  -skip-admin-role-creation \
-  -skip-default-role-creation
-
-boundary scopes create -name 'project' -scope-id "o_tUvufPkW3a" \
-  -recovery-config /tmp/recovery.hcl \
-  -skip-admin-role-creation \
-  -skip-default-role-creation
-
-
-
-boundary auth-methods create password \
-  -recovery-config recover.hcl \
-  -scope-id <org_scope_id> \
-  -name 'my_method' \
-  -description 'My password auth method'
-
 ```
