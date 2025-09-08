@@ -45,12 +45,13 @@ module "ingress-nsg" {
       protocol               = "Tcp"
       destination_port_range = "22"
       source_address_prefix  = "10.0.3.224/27"
+      destination_address_prefix = var.boundary_address_prefix
       description            = "Allow SSH from 10.0.3.224/27 (bastion subnet)"
     }
   ]
 }
 
-# NSG for controller lb
+#NSG for cluster load balancer (internal)
 module "controllerlb-nsg" {
   source  = "Azure/network-security-group/azurerm"
   version = "4.1.0"
@@ -64,21 +65,10 @@ module "controllerlb-nsg" {
       direction              = "Inbound"
       access                 = "Allow"
       protocol               = "Tcp"
-      destination_port_range = "443" #controllerlb
-      source_address_prefix  = var.client_ip_prefix
+      destination_port_range = "9201" #controllerlb
+      source_address_prefix  = var.client_ip_prefix #ingress worker
       destination_address_prefix = var.boundary-lb_address_prefix
-      description            = "client to controller LB"
-    },
-    { 
-      name                   = "client-worker"
-      priority               = 201
-      direction              = "Inbound"
-      access                 = "Allow"
-      protocol               = "Tcp"
-      destination_port_range = "443" #controllerlb
-      source_address_prefix  = var.client_ip_prefix
-      destination_address_prefix = var.boundary-lb_address_prefix
-      description            = "client to controller LB"
+      description            = "Ingress worker to controller LB (internal)"
     }
   ]
 }
@@ -98,7 +88,7 @@ module "controller-nsg" {
       access                 = "Allow"
       protocol               = "Tcp"
       destination_port_range = "9200"  #controller
-      source_address_prefix  = var.boundary-lb_address_prefix
+      source_address_prefix  = "Internet" //doesn't work until i set it 10 0.0.0.0/0 why?
       destination_address_prefix = var.boundary_address_prefix
       description            = "controller LB to controller"
     },
@@ -109,7 +99,7 @@ module "controller-nsg" {
       access                 = "Allow"
       protocol               = "Tcp"
       destination_port_range = "9203" 
-      source_address_prefix  = var.boundary-lb_address_prefix
+      source_address_prefix  = "AzureLoadBalancer"
       destination_address_prefix = var.boundary_address_prefix
       description            = "controller LB to controller (Healthcheck)"
     },
@@ -121,6 +111,7 @@ module "controller-nsg" {
       protocol               = "Tcp"
       destination_port_range = "22"
       source_address_prefix  = var.bastion_address_prefix
+      destination_address_prefix = var.boundary_address_prefix
       description            = "Allow SSH from 10.0.3.224/27 (bastion subnet)"
     }
   ]
@@ -140,7 +131,6 @@ module "database-nsg" {
       direction              = "Inbound"
       access                 = "Allow"
       protocol               = "Tcp"
-      source_port_range      = "5432" #controller
       destination_port_range = "5432"  #postgreSQL
       source_address_prefix  = var.boundary_address_prefix
       destination_address_prefix = var.db_address_prefix
@@ -148,3 +138,4 @@ module "database-nsg" {
     }
   ]
 }
+

@@ -17,6 +17,7 @@ module "networking" {
   boundary_address_prefix = var.boundary_address_prefix
   db_address_prefix       = var.db_address_prefix
   friendly_name_prefix    = var.friendly_name_prefix
+  bastion_address_prefix  = var.bastion_address_prefix
 }
 
 module "boundary_controller" {

@@ -2,7 +2,7 @@
 module "vnet" {
   source  = "Azure/vnet/azurerm"
   version = "4.1.0"  # Compatible with azurerm 3.x
-  depends_on = [module.controller-nsg,module.database-nsg,module.ingress-nsg,module.controllerlb-nsg]
+  depends_on = [module.controller-nsg,module.database-nsg,module.ingress-nsg]
 
   resource_group_name = var.resource_group_name
   vnet_location       = var.location
@@ -33,9 +33,9 @@ module "vnet" {
   nsg_ids =  {
     public-subnet  = module.ingress-nsg.network_security_group_id
     private-subnet = module.ingress-nsg.network_security_group_id
-    boundary-subnet = module.controller-nsg.network_security_group_id
+    boundary-subnet = module.controller-nsg.network_security_group_id 
     db-subnet = module.database-nsg.network_security_group_id
-    boundary-lb-subnet = module.controllerlb-nsg.network_security_group_id
+    boundary-lb-subnet = module.controllerlb-nsg.network_security_group_id #boundary cluster LB subnet
   }
   
   use_for_each = true
