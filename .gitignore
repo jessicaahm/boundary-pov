@@ -1,62 +1,180 @@
-# Environment variables (contains sensitive data)
-.env
-.env.local
-.env.*.local
-
-# Terraform files
+# Terraform
 *.tfstate
 *.tfstate.*
 *.tfvars
 *.tfvars.json
 .terraform/
 .terraform.lock.hcl
-terraform.tfplan
-terraform.tfplan.*
+crash.log
+crash.*.log
+*.tfplan
+*.tfplan.*
+.terraformrc
+terraform.rc
 
-# IDE and editor files
+# Environment Variables
+.env
+.env.local
+.env.production
+.env.staging
+.env.development
+
+# SSH Keys
+*.pem
+*.key
+id_rsa*
+ssh/
+*.pub
+
+# Certificates and Secrets
+*.crt
+*.csr
+*.p12
+*.pfx
+*.jks
+*.keystore
+recovery.hcl
+*.hclic
+
+# Boundary Configuration (if containing sensitive data)
+# Uncomment these if your configs contain secrets
+# *.hcl
+# config/
+
+# Azure CLI
+.azure/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+*.tmp
+*.temp
+Desktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msix
+*.msm
+*.msp
+*.lnk
+
+# Linux
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# IDE and Editors
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
-
-# OS generated files
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
+.project
+.metadata
+bin/
+tmp/
+*.tmp
+*.bak
+*.swp
+*~.nib
+local.properties
+.settings/
+.loadpath
+.recommenders
+.target
+.tern-project
+.texlipse
+.cache-main
+.scala_dependencies
+.worksheet
 
 # Logs
-*.log
 logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
 
-# Temporary files
-*.tmp
-*.temp
-temp/
-tmp/
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage directory used by tools like istanbul
+coverage/
+*.lcov
+
+# nyc test coverage
+.nyc_output
+
+# Dependency directories
+node_modules/
+
+# Optional npm cache directory
+.npm
+
+# Optional eslint cache
+.eslintcache
 
 # Backup files
 *.backup
-*.bak
+*.back
+*.orig
 
-# SSH keys
-*.pem
-*.key
-id_rsa*
-id_ed25519*
+# Temporary directories
+temp/
+tmp/
 
-# Boundary specific
-boundary_token
-.boundary_token
+# Local development files
+local/
+.local/
 
-# Azure CLI
-.azure/
+# Debug files
+debug/
+*.debug
 
-# Add private key name
-boundary_vm_key
-.gitignore
-*.hcl
+# Archive files
+*.zip
+*.tar.gz
+*.rar
+*.7z
+
+# Vagrant
+.vagrant/
+
+# Docker
+.dockerignore
+
+# Kubernetes
+*.kubeconfig
+
+# Helm
+charts/*.tgz
+
+# Custom additions for this project
+# Add any project-specific files to ignore below

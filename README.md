@@ -1,484 +1,90 @@
-# HCP Boundary POV with Terraform
+# Deploy Enterprise Boundary
 
-References:
+**Bootstrap**
+https://registry.terraform.io/modules/hashicorp/bootstrap-hvd/boundary/latest
 
-**Test cases**:
+**Networking**
 
-- HCPB-001 Deploy HCP Boundary Cluster with self-managed workers - Done
-- HCPB-002 OIDC Authentication with Microsoft Entra ID - Done
-- HCPB-003 Authorization via Managed Group defined in Microsoft Entra ID - Done *Limitation in Doormat to test multiple groups/roles
-- HCPB-004 Secure network access with multi-hop sessions
-- HCPB-005 MSSQL database access2 with dynamic credentials from Vault - done
-- HCPB-006 Session Management - Done
-- HCPB-007 SSH session recording stored with playback
-- HCPB-008 Automated discovery of target hosts and services - Done
-- HCPB-009 User activities recorded in audit logs
+Networking diagram available in [Enterprise link](https://developer.hashicorp.com/boundary/docs/install-boundary/architecture/system-requirements)
 
-> NOTES
-> This sample uses [scope](https://developer.hashicorp.com/boundary/tutorials/hcp-administration/hcp-manage-scopes) `global`. Please create a different scope for your environment.
+|NSG|Type|Description|Flow|Source|Destination|Source Ports|Dest Ports|protocol|
+|---|----|-----------|----|------|-----------|------------|----------|--------|
+|controllerlb-nsg|Inbound|Request distribution|Client -> Controller LB|0.0.0.0/0|{boundary-lb-subnet}|443|443|tcp|
+|controller-nsg|Inbound|Boundary API|Controller LB -> Controller|{boundary-lb-subnet}|{boundary-subnet}|9200|9200|tcp
+|controller-nsg|Inbound|Healthcheck|Controller LB -> Controller|{boundary-lb-subnet}|{boundary-subnet}|9203|9203|tcp
+|controllerlb2-nsg|Inbound|Session authorization, credentials, etc|Ingress Worker -> Controller / controllerlb (internal)|{public-subnet}|{boundary-subnet}|9201|9201|tcp
+|database-nsg|Inbound|Storing System state|Controller -> PostgreSQL|{boundary-subnet}|{db-subnet}|5432|5432|tcp
+|ingress-nsg|Inbound|Session proxying|Client -> Ingress Worker|0.0.0.0/0|{public-subnet}|9202|9202|tcp
+|ingress-nsg|Inbound|Session proxing|Ingress Worker -> Boundary target|{private-subnet}|{private-subnet}|various|various|tcp
 
-### Pre-requisite setup
-
-```sh
-#Load all .env variables to global environment
-load_env() {
-    [ -f .env ] && set -a && source .env && set +a || echo "Error: .env file not found!"
-}
-
-# Get specific variable from .env and export to global
-get_env_var() {
-    [ -z "$1" ] && echo "Usage: get_env_var <variable_name>" && return 1
-    if [ -f .env ]; then
-        local value=$(grep "^$1=" .env | cut -d '=' -f2-)
-        [ -n "$value" ] && export $1="$value" && echo "$value" || echo "Variable '$1' not found"
-    else
-        echo "Error: .env file not found!"
-    fi
-}
-
-# List all .env variables
-list_env_vars() {
-    [ -f .env ] && grep -v '^#' .env | grep -v '^$' || echo "Error: .env file not found!"
-}
-
-# Initialize all variables globally
-load_env
-```
-
-```sh {"terminalRows":"9"}
-# Login to Azure using tenant ID from .env
-echo $TENANT_ID
-az login --tenant $TENANT_ID
-```
+**troubleshooting**
 
 ```sh
-az account set --subscription $subscriptionid
-```
+# If apply terraform again you may need to grant terraform user access to the key vault. Every run will overwrite the access policy.
 
-```sh
-terraform init
-```
+$OBJECT_ID = $(az ad signed-in-user show --query id --output tsv)
 
-```sh {"terminalRows":"20"}
-terraform apply -auto-approve #apply terraform changes 
+az keyvault set-policy \
+  --name "pov-boundary-con" \
+  --object-id $OBJECT_ID \
+  --key-permissions get list create delete update import backup restore recover purge getrotationpolicy setrotationpolicy \
+  --secret-permissions get list set delete backup restore recover purge
+
+az keyvault set-policy \
+--name "pov-boundary-work" \
+--object-id $OBJECT_ID \
+--key-permissions get list create delete update import backup restore recover purge getrotationpolicy setrotationpolicy \
+--secret-permissions get list set delete backup restore recover purge
+
+terraform import 'module.boundary_controller.azurerm_key_vault_access_policy.admin_controller' '/subscriptions/f16f437d-addb-4016-b48a-76d7258c8146/resourceGroups/boundary-pov/providers/Microsoft.KeyVault/vaults/pov-boundary-con/objectId/${OBJECT_ID}'
+
+terraform import 'module.boundary_controller.azurerm_key_vault_access_policy.admin_worker' '/subscriptions/f16f437d-addb-4016-b48a-76d7258c8146/resourceGroups/boundary-pov/providers/Microsoft.KeyVault/vaults/pov-boundary-work/objectId/${OBJECT_ID}'
+
+# Get instance 0 (first instance)
+VMSS_ID=$(az vmss list-instances \
+  --resource-group "boundary-pov" \
+  --name "pov-boundary-controller-vmss" \
+  --query "[0].id" \
+  --output tsv)
+  
+# Access Bastion Host
+az network bastion ssh \
+  --resource-group "boundary-pov" \
+  --name "bastion" \
+  --target-resource-id $VMSS_ID \
+  --auth-type "ssh-key" \
+  --username "boundaryadmin" \
+  --ssh-key "./ssh/boundary_key"
 ```
 
 ```sh
-# save private key
-terraform output -raw ssh_private_key > boundary_vm_key
+az network lb probe list --lb-name "pov-boundary-api-lb" --resource-group "boundary-pov"
+az network lb probe show --name "boundary-api-controller-lb-probe" --lb-name "pov-boundary-api-lb" --resource-group "boundary-pov"
+# Check if backend instances are healthy
+az network lb address-pool show \
+  --resource-group "boundary-pov" \
+  --lb-name "pov-boundary-api-lb" \
+  --name "pov-boundary-api-lb-backend"
+
+openssl verify -CApath boundary.d/tls/bundle.pem boundary.d/tls/
+sudo cp boundary.d/tls/bundle.pem /usr/local/share/ca-certificates/
+
+boundary scopes create -name 'org' -scope-id 'global' \
+  -recovery-config ./recover.hcl \
+  -skip-admin-role-creation \
+  -skip-default-role-creation
+
+boundary scopes create -name 'project' -scope-id "o_tUvufPkW3a" \
+  -recovery-config /tmp/recovery.hcl \
+  -skip-admin-role-creation \
+  -skip-default-role-creation
+
+
+
+boundary auth-methods create password \
+  -recovery-config recover.hcl \
+  -scope-id <org_scope_id> \
+  -name 'my_method' \
+  -description 'My password auth method'
 
-```
-
-```sh
-# Access Target IP
-ssh -i boundary_vm_key ubuntu@$LINUX_IP
-# Set correct permissions for private key
-chmod 600 boundary_vm_key 
-```
-
-```sh
-# Assign Reader role to the application [This should be added to Terraform]
-az role assignment create \
-  --assignee d7c0707c-549e-4b57-9ebc-db142ff0104f \
-  --role "Reader" \
-  --scope "/subscriptions/a112b13f-dd41-457c-bed2-a9bc53386414"
-```
-
-> ATTENTION: If reader role is not granted host catalog will not be able to discover host!
-
-```sh
-# Optional: some useful commands
-# Determine SKU availability in region
-az vm list-skus --location westus2 --size Standard_D --all --output table
-```
-
-### HCPB-001 Deploy HCP Boundary Cluster with self-managed workers
-
-```sh {"terminalRows":"30"}
-# Connect to the boundary worker node in ingress vm
-ssh -i boundary_vm_key ubuntu@$(terraform output -raw worker_public_ip)
-```
-
-```sh
-echo "HCP Boundary Address: $BOUNDARY_ADDR"
-PUB_IP=$(terraform output -raw worker_public_ip)
-echo "Worker Public IP: $PUB_IP"
-
-# Copy and paste this into your ingress worker VM
-cat > worker.hcl << EOF 
-disable_mlock = true
-
-hcp_boundary_cluster_id = "$(sed -e 's/https:\/\///' -e 's/\.boundary\.hashicorp\.cloud//' <<< ${BOUNDARY_ADDR})"
-
-listener "tcp" {
-  address = "0.0.0.0:9202"
-  purpose = "proxy"
-}
-
-worker {
-  public_addr = "${PUB_IP}"
-  auth_storage_path = "/home/ubuntu/boundary/worker1"
-  tags {
-    type = ["worker1", "upstream"]
-  }
-}
-EOF
-```
-
-```sh
-# Start the Boundary worker
-boundary server -config="/home/ubuntu/boundary/worker.hcl"
-
-# Scroll up and look for sample output like this:
-# ==> Boundary server configuration:
-
-#                                Cgo: disabled
-#                         Listener 1: tcp (addr: "0.0.0.0:9202", max_request_duration: "1m30s", purpose: "proxy")
-#                          Log Level: info
-#                              Mlock: supported: true, enabled: false
-#                            Version: Boundary v0.19.3+ent
-#                        Version Sha: 9d1757fb5c3eeb8449da324aa62a2dfa158a82ed
-#         Worker Auth Current Key Id: skedaddle-pout-gizmo-rants-oblong-unreeling-convene-papyrus
-#   Worker Auth Registration Request: GzusqckarbczHoLGQ4UA25uSQxuCgWCGVWZUbc8FS5tdBo38n8fYzzanE8jtTZdBYdPChGrXV9NvwPkDC94YmCGCfMgV1DKzxspk5wXjjNz7ppAphVBhmauqgjFbd8BP1tU5qD9pTpWTCYpxrFLM68wkSHLKoJFKnVpLF8V7JJM1AkxvPW5QDy5FHfH933bKEM3dkP9ZSEy2GwbtXfDQnn26z91ah22Z59yKzmnBFCtDpWQ9KKDQ8VwKTkUJDdo5i7ScWBdRkEMYpNHDxUqcT6L6XJrfBTHzLSQKddzz2Y
-#           Worker Auth Storage Path: /home/ubuntu/boundary/worker1
-#           Worker Public Proxy Addr: 20.115.208.0:9202
-
-# ==> Boundary server started! Log data will stream in below:
-```
-
-> Note: You may see this error. Go ahead and ignore it.
-> `{"id":"nUjUMJZuY7","source":"https://hashicorp.com/boundary/hostname/worker","specversion":"1.0","type":"error","data":{"error":"worker.(Worker).upstreamDialerFunc: unknown, unknown: error #0: node is not yet authorized","error_fields":{"Code":0,"Msg":"","Op":"worker.(Worker).upstreamDialerFunc","Wrapped":{}},"id":"e_TKvZj8UaLV","version":"v0.1","op":"worker.(Worker).upstreamDialerFunc"},"datacontentype":"application/cloudevents","time":"2025-08-04T12:13:03.921402297Z"}`
-
-```sh
-# Register the worker with Boundary
-# Login to Boundary with an admin user
-boundary authenticate password -auth-method-id $AUTH_METHOD_ID -login-name $BOUNDARY_USER 
-```
-
-```sh
-WORKER_TOKEN="GzusqckarbczHoLGQ4UA25uSQxuCgWCGVWZUbc8FS5tdBo38n8fYzzanE8jtTZdBYdPChGrXV9NvwPkDC94YmCGCfMgV1DKzxspk5wXjjNz7ppAphVBhmauqgjFbd8BP1tU5qD9pTpWTCYpxrFLM68wkSHLKoJFKnVpLF8V7JJM1AkxvPW5QDy5FHfH933bKEM3dkP9ZSEy2GwbtXfDQnn26z91ah22Z59yKzmnBFCtDpWQ9KKDQ8VwKTkUJDdo5i7ScWBdRkEMYpNHDxUqcT6L6XJrfBTHzLSQKddzz2Y"
-boundary workers create worker-led -worker-generated-auth-token=$WORKER_TOKEN
-```
-
-```sh
-boundary workers list
-```
-
-Multi-Hop
-
-```sh {"terminalRows":"51"}
-ssh -i boundary_vm_key ubuntu@$(terraform output -raw egress_worker_public_ip)
-
-```
-
-```sh
-EGRESS_PRIVATE_IP=$(terraform output -raw egress_worker_private_ip)
-echo "Egress Worker Private IP: $EGRESS_PRIVATE_IP"
-EGRESS_PUBLIC_IP=$(terraform output -raw egress_worker_public_ip)
-echo "Egress Worker Public IP: $EGRESS_PUBLIC_IP"
-INGRESS_PRIVATE_IP=$(terraform output -raw worker_private_ip)
-echo "Ingress Worker Private IP: $INGRESS_PRIVATE_IP"
-INGRESS_PUBLIC_IP=$(terraform output -raw worker_public_ip)
-echo "Ingress Worker Public IP: $INGRESS_PUBLIC_IP"
-
-# Copy and paste this into your egress worker VM
-cat > worker_egress.hcl << EOF 
-disable_mlock = true
-
-listener "tcp" {
-  address = "0.0.0.0:9202"
-  purpose = "proxy"
-}
-
-worker {
-  initial_upstreams = ["$INGRESS_PRIVATE_IP:9202"] 
-  auth_storage_path = "/home/ubuntu/boundary/worker2"
-  tags {
-    type = ["worker2", "downstream"]
-  }
-}
-EOF
-```
-
-```sh
-# Start the downstream Boundary worker
-# Start the Boundary worker
-boundary server -config="/home/ubuntu/boundary/worker.hcl"
-
-```
-
-```sh
-echo "HCP Boundary Address: $BOUNDARY_ADDR"
-WORKER_TOKEN="GzusqckarbczHoLGQ4UA25uSRTs6uMazDLiUcVv7BVJM8hJdqpvVrY4RGYdh9voCSLGhgi2ByDbPRYs1q3bJjKNRZRV953dKep81LSrWEBcXaek774wPYxEtn7NEXCjrTHcMaeFkxcjvnYq7LQorDfg7HbtQz7WYaVGQCAMLr7UScprxKGXgsDc2SPE9LtHwQErWsMMGLYFtLfZQmeeFXcHpdZEYoqT9KmMedJ9PbCpXgNXihWzHeTJ9zJVQaANLLGWMmTQSYMMD6Vk72NSFsSXo5T22pnhqmE19sgjfig"
-boundary workers create worker-led -worker-generated-auth-token=$WORKER_TOKEN # Make sure you are authenticated
-```
-
-```sh
-#TARGET_ID=$(terraform output -raw azure_database_target_id)
-TARGET_ID="tssh_8ElOE3wPCV"
-# Update target to add an egress worker filter that searches for workers that have the tag "downstream"
-boundary targets update tcp -id $TARGET_ID -egress-worker-filter='"downstream" in "/tags/type"'
-# Update target to add an ingress worker filter that searches for workers that have the tag "upstream"
-boundary targets update tcp -id $TARGET_ID -ingress-worker-filter='"upstream" in "/tags/type"'
-```
-
-```sh
-#TARGET_ID=$(terraform output -raw azure_database_target_id)
-TARGET_ID="tssh_8ElOE3wPCV"
-boundary connect ssh -target-id $TARGET_ID -- -l ubuntu
-```
-
-```sh
-# Connect to MSSQL Database via Boundary TCP Proxy
-
-# First, create a dedicated MSSQL target (if not already created)
-TARGET_VM_IP=$(terraform output -raw target_vm_private_ip)
-echo "Target VM Private IP: $TARGET_VM_IP"
-
-# Create MSSQL database target (run this as admin user)
-boundary authenticate password -auth-method-id $AUTH_METHOD_ID -login-name $BOUNDARY_USER
-
-# Create MSSQL target for database access on port 1433
-boundary targets create tcp \
-  -scope-id $PROJECT_ID \
-  -name "MSSQL Database" \
-  -description "Target for MSSQL database access" \
-  -default-port 1433 \
-  -address $TARGET_VM_IP
-
-# Get the MSSQL target ID (adjust the filter if needed)
-MSSQL_TARGET_ID=$(boundary targets list -scope-id $PROJECT_ID -format json | jq -r '.items[] | select(.name == "MSSQL Database") | .id')
-echo "MSSQL Target ID: $MSSQL_TARGET_ID"
-```
-
-```sh
-# Verify if MSSQL is installed
-sudo systemctl status mssql-server
-
-sqlcmd -S localhost -U SA -P 'BoundaryDemo123!'
-```
-
-### HCPB-002 OIDC Authentication with Microsoft Entra ID
-
-```sh
-# Get current user Object ID from Azure AD
-OBJECT_ID=$(az ad signed-in-user show --query id -o tsv)
-echo "Current User Object ID: $OBJECT_ID"
-
-# # Export as environment variable for use in Terraform
-# export OBJECT_ID=$OBJECT_ID 
-# export BOUNDARY_ADDR= # Update boundary address here
-# export SCOPE_ID= # Update scope ID here
-```
-
-```sh
-# # Create main.tf file
-# cat <<EOF > main.tf
-# terraform {
-#   required_providers {
-#     boundary = {
-#       source  = "hashicorp/boundary"
-#       version = "1.0.12"
-#     }
-#     azurerm = {
-#       source  = "hashicorp/azurerm"
-#       version = "~> 3.0.2"
-#     }
-#     azuread = {
-#       source  = "hashicorp/azuread"
-#       version = "~> 2.0"
-#     }
-#     random = {
-#       source  = "hashicorp/random"
-#       version = "~> 3.0"
-#     }
-#   }
-# }
-
-# provider "boundary" {
-#   addr                            = "$BOUNDARY_ADDR" # updateme
-#   auth_method_id                  = "$AUTH_METHOD_ID"    # updateme
-#   password_auth_method_login_name = "$BOUNDARY_USER"             # updateme
-#   password_auth_method_password   = "$BOUNDARY_PWD"           # updateme
-# }
-
-# # Create a new Auth methods OIDC in boundary
-# resource "boundary_auth_method_oidc" "provider" {
-#   name                 = "Azure"
-#   description          = "OIDC auth method for Azure"
-#   scope_id             = "$SCOPE_ID"                  # updateme
-#   issuer               = "https://login.microsoftonline.com/${data.azuread_client_config.current.tenant_id}/v2.0"   # updateme
-#   client_id            = azuread_application.boundary_app.client_id   # Application Client ID
-#   client_secret        = azuread_application_password.boundary_app_secret.value     # Client Secret Value
-#   signing_algorithms   = ["RS256"]
-#   api_url_prefix       = "$BOUNDARY_ADDR"             # updateme
-#   is_primary_for_scope = true
-#   state                = "active-public"
-# }
-
-# resource "boundary_account_oidc" "oidc_user" {
-#   name           = "user1"
-#   description    = "OIDC account for user created"
-#   auth_method_id = boundary_auth_method_oidc.provider.id
-#   issuer  = "https://login.microsoftonline.com/${data.azuread_client_config.current.tenant_id}/v2.0"  # updateme
-#   subject = "$OBJECT_ID"
-# }
-# EOF
-```
-
-```sh
-terraform init
-```
-
-```sh
-terraform apply -auto-approve
-```
-
-```sh
-# Update Auth Method OIDC created earlier to an active state
-boundary authenticate password -auth-method-id $AUTH_METHOD_ID -login-name $BOUNDARY_USER 
-```
-
-```sh
-# Show Output
-OIDC_AUTH_METHOD_ID=$(terraform output -raw boundary_auth_method_id)
-echo "Auth Method ID: $OIDC_AUTH_METHOD_ID"
-
-# Ensure state is updated as active-public and Is Primary for scope: true
-boundary auth-methods read -id $OIDC_AUTH_METHOD_ID
-```
-
-```sh
-# Authentication
-boundary authenticate oidc -auth-method-id $(terraform output -raw boundary_auth_method_id)
-
-```
-
-### HCPB-003 Authorization via Managed Group defined in Microsoft Entra ID
-
-```sh {"terminalRows":"2"}
-boundary auth-methods list -recursive #Not required: But can use this to verify the list of auth methods created in the earlier session
-```
-
-```sh
-# Login to Boundary with an admin user
-boundary authenticate password -auth-method-id $AUTH_METHOD_ID -login-name $BOUNDARY_USER 
-```
-
-```sh {"terminalRows":"22"}
-# List accounts associated to the OIDC auth methods created via terraform
-export OIDC_AUTH_METHOD_ID=$(terraform output -raw boundary_auth_method_id)
-boundary accounts list -auth-method-id $OIDC_AUTH_METHOD_ID -format json | jq -r '.items[].attributes'
-
-```
-
-```sh {"terminalRows":"17"}
-boundary accounts read -id $OIDC_ACCT_ID -format json | jq --color-output '.'
-```
-
-```sh
-# Get Managed Group ID
-export MG_OIDC_ID=$(terraform output -raw managed-group-id)
-```
-
-```sh
-echo $OIDC_AUTH_METHOD_ID
-```
-
-```sh
-# authenticate with OIDC auth methods to update the account attributes
-boundary authenticate oidc -auth-method-id $OIDC_AUTH_METHOD_ID
-
-```
-
-```sh
-# Login to Boundary with an admin user
-boundary authenticate password -auth-method-id $AUTH_METHOD_ID -login-name $BOUNDARY_USER 
-```
-
-```sh {"terminalRows":"25"}
-boundary managed-groups read -id $MG_OIDC_ID
-
-#Sample output:
-#   Member IDs:
-#     acctoidc_baqUgDE3pu
-```
-
-```sh
-# export role ID
-export ROLE_ID=$(terraform output -raw role-id)
-echo "Role ID: $ROLE_ID"
-```
-
-```sh {"terminalRows":"15"}
-boundary roles read -id $ROLE_ID
-
-#Sample output:
-#   Canonical Grants:
-#     ids=*;type=role;actions=list,read
-
-```
-
-```sh
-# Verify permissions
-boundary authenticate oidc -auth-method-id $OIDC_AUTH_METHOD_ID
-```
-
-```sh {"terminalRows":"18"}
-# Get Scope ID
-export SCOPE_ID=$(terraform output -raw scope-id)
-echo "Connecting to Boundary target in scope: $SCOPE_ID"
-# Get Target ID
-export TARGET_ID=$(boundary targets list -scope-id $SCOPE_ID -recursive -format json | jq -r '.items[].id')
-echo "Connecting to Boundary target: $TARGET_ID"
-
-```
-
-```sh
-# Connect to Boundary target with OIDC authentication. It will fail as authorize-session need to be granted
-boundary connect ssh -target-id $TARGET_ID
-
-```
-
-```sh
-# Login to Boundary with an admin user
-boundary authenticate password -auth-method-id $AUTH_METHOD_ID -login-name $BOUNDARY_USER 
-```
-
-```sh
-# Connect to Boundary target with password authentication (with local password)
-boundary connect ssh -target-id $TARGET_ID boundary connect ssh -- -l ubuntu -i boundary_vm_key
-
-```
-
-### HCPB-005 MSSQL database access with dynamic credentials from Vault
-
-```sh
-# Integrate with Vault
-VAULT_ADDR= "https://vault-cluster-public-vault-a71d51f3.a6c54b84.z1.hashicorp.cloud:8200" # Update Vault address here
-VAULT_TOKEN=
-VAULT_NAMESPACE=
-```
-
-### HCPB-006 Session Management
-
-```sh
-# List Project ID
-export PROJECT_ID=$(boundary scopes list -scope-id $SCOPE_ID -format json | jq -r '.items[] | select(.type == "project") | .id')
-echo "Project ID: $PROJECT_ID"
-```
-
-```sh
-boundary sessions list -scope-id=$PROJECT_ID
-```
-
-```sh
-# Run the following command if there are no sessions created
-# Connect to Boundary target with password authentication (with local password)
-boundary connect ssh -target-id $TARGET_ID boundary connect ssh -- -l ubuntu -i boundary_vm_key
-```
-
-```sh
-# List sessions again, now you should see the session created
-boundary sessions list -scope-id=$PROJECT_ID
 ```
